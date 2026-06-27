@@ -1,11 +1,17 @@
 package com.NoTrollsInParty;
 
+import com.google.inject.Provides;
+import java.util.Arrays;
 import net.runelite.api.Client;
 import net.runelite.api.Ignore;
 import net.runelite.api.GameState;
+import net.runelite.api.ScriptID;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.ScriptPostFired;
+import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
-import net.runelite.api.widgets.WidgetInfo;
+import net.runelite.client.callback.ClientThread;
+import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
@@ -21,25 +27,74 @@ public class NoTrollsInRaidsPlugin extends Plugin
     @Inject
     private Client client;
 
-    private static final int[] TARGET_GROUPS = {28, 50, 161, 162, 364, 772, 773, 774};
+    @Inject
+    private NoTrollsInRaidsConfig config;
 
+    @Inject
+    private ClientThread clientThread;
+
+    Ignore[] ignoreList = null;
+
+    private static final int[] TARGET_GROUPS = {
+        InterfaceID.TobHud.UNIVERSE,
+        InterfaceID.TobPartydetails.UNIVERSE,
+        InterfaceID.ToplevelOsrsStretch.CONTROL,
+        InterfaceID.Chatbox.UNIVERSE,
+        InterfaceID.TobPartylist.UNIVERSE,
+        InterfaceID.ToaPartylist.UNIVERSE,
+        InterfaceID.ToaLobby.UNIVERSE,
+        InterfaceID.ToaPartydetails.UNIVERSE
+    };
+
+    @Override
+    protected void startUp()
+    {
+        clientThread.invokeLater(() ->
+        {
+            if (client.getGameState().getState() < GameState.LOGGED_IN.getState())
+            {
+                return false;
+            }
+            Ignore[] members = client.getIgnoreContainer().getMembers();
+            ignoreList = Arrays.copyOf(members, members.length);
+            return true;
+        });
+    }
+
+    @SuppressWarnings("unused")
     @Subscribe
     public void onGameTick(GameTick event)
     {
-        if (client.getGameState() != GameState.LOGGED_IN || client.getIgnoreContainer() == null)
+        if (client.getGameState() != GameState.LOGGED_IN)
         {
             return;
         }
 
-        for (int groupId : TARGET_GROUPS)
+        for (int widget : TARGET_GROUPS)
         {
 
-            Widget root = client.getWidget(groupId, 0);
+            Widget root = client.getWidget(widget);
+
+            if (widget == InterfaceID.Chatbox.UNIVERSE && config.colorChat() == false)
+            {
+                continue;
+            }
 
             if (root != null && !root.isHidden())
             {
                 scanAndColor(root);
             }
+        }
+    }
+
+    @SuppressWarnings("unused")
+    @Subscribe
+    public void onScriptPostFired(ScriptPostFired event)
+    {
+        if (event.getScriptId() == ScriptID.IGNORE_UPDATE)
+        {
+            Ignore[] members = client.getIgnoreContainer().getMembers();
+            ignoreList = Arrays.copyOf(members, members.length);
         }
     }
 
@@ -88,7 +143,7 @@ public class NoTrollsInRaidsPlugin extends Plugin
             return result;
         }
 
-        for (Ignore ignoreEntry : client.getIgnoreContainer().getMembers())
+        for (Ignore ignoreEntry : ignoreList)
         {
             if (ignoreEntry == null || ignoreEntry.getName() == null) continue;
 
@@ -104,5 +159,12 @@ public class NoTrollsInRaidsPlugin extends Plugin
             }
         }
         return result;
+    }
+
+    @SuppressWarnings("unused")
+    @Provides
+    NoTrollsInRaidsConfig provideConfig(ConfigManager configManager)
+    {
+        return configManager.getConfig(NoTrollsInRaidsConfig.class);
     }
 }
